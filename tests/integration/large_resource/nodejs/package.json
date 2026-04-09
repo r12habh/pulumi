@@ -1,0 +1,12 @@
+{
+    "name": "config_basic_js",
+    "version": "0.0.9",
+    "license": "Apache-2.0",
+    "devDependencies": {
+        "typescript": "2.9.2"
+    },
+    "dependencies": {
+        "@types/node": "8.10.66",
+        "@pulumi/pulumi": "*"
+    }
+}
