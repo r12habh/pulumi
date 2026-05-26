@@ -482,7 +482,7 @@ func (pc *packageCommand) unknownTokenError(typed string) error {
 	msg := fmt.Sprintf("unknown function, resource, or module %q in package %q", typed, pc.spec.Name)
 	suggestions := pc.suggestTokens(typed)
 	if len(suggestions) == 0 {
-		return errors.New(msg)
+		return cmdCmd.ConfigurationError{Message: msg}
 	}
 	var b strings.Builder
 	b.WriteString(msg)
@@ -490,7 +490,7 @@ func (pc *packageCommand) unknownTokenError(typed string) error {
 	for _, s := range suggestions {
 		fmt.Fprintf(&b, "\t%s\n", s)
 	}
-	return errors.New(b.String())
+	return cmdCmd.ConfigurationError{Message: b.String()}
 }
 
 // suggestTokens returns tokens whose components (package:module:name) are individually close to the typed value's
