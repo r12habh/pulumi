@@ -620,35 +620,35 @@ func TestDoCmdUnknownTokenErrors(t *testing.T) {
 		{
 			name:           "typo with downstream flag suggests function",
 			args:           []string{"aws:s3:fgetObjects", "--input-file", "inputs.pcl"},
-			wantContains:   []string{`unknown command "aws:s3:fgetObjects"`, "Did you mean this?", "aws:s3:getObjects"},
+			wantContains:   []string{`unknown function, resource, or module "aws:s3:fgetObjects"`, "Did you mean this?", "aws:s3:getObjects"},
 			wantNoContains: []string{"unknown flag"},
 		},
 		{
 			name:           "wrong case suggests canonical token",
 			args:           []string{"aws:s3:bucket"},
-			wantContains:   []string{`unknown command "aws:s3:bucket"`, "aws:s3:Bucket"},
+			wantContains:   []string{`unknown function, resource, or module "aws:s3:bucket"`, "aws:s3:Bucket"},
 			wantNoContains: []string{"aws:s3/bucket:Bucket"},
 		},
 		{
 			name:         "small typo against nested-module schema",
 			args:         []string{"aws:s3:Buckt"},
-			wantContains: []string{`unknown command "aws:s3:Buckt"`, "aws:s3:Bucket"},
+			wantContains: []string{`unknown function, resource, or module "aws:s3:Buckt"`, "aws:s3:Bucket"},
 		},
 		{
 			name:         "module typo suggests canonical sibling",
 			args:         []string{"aws:s4:Bucket"},
-			wantContains: []string{`unknown command "aws:s4:Bucket"`, "aws:s3:Bucket"},
+			wantContains: []string{`unknown function, resource, or module "aws:s4:Bucket"`, "aws:s3:Bucket"},
 		},
 		{
 			name:           "two-segment typo suggests module",
 			args:           []string{"aws:s4"},
-			wantContains:   []string{`unknown command "aws:s4"`, "aws:s3"},
+			wantContains:   []string{`unknown function, resource, or module "aws:s4"`, "aws:s3"},
 			wantNoContains: []string{"aws:s3:Bucket"},
 		},
 		{
 			name:           "no near matches omits suggestion block",
 			args:           []string{"aws:s3:CompletelyDifferent"},
-			wantContains:   []string{`unknown command "aws:s3:CompletelyDifferent"`},
+			wantContains:   []string{`unknown function, resource, or module "aws:s3:CompletelyDifferent"`},
 			wantNoContains: []string{"Did you mean"},
 		},
 	}

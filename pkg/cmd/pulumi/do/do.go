@@ -479,7 +479,7 @@ func (pc *packageCommand) isKnownModule(typed string) bool {
 }
 
 func (pc *packageCommand) unknownTokenError(typed string) error {
-	msg := fmt.Sprintf("unknown command %q for package %q", typed, pc.spec.Name)
+	msg := fmt.Sprintf("unknown function, resource, or module %q in package %q", typed, pc.spec.Name)
 	suggestions := pc.suggestTokens(typed)
 	if len(suggestions) == 0 {
 		return errors.New(msg)
