@@ -596,19 +596,52 @@ Functions:
 func TestDoCmdUnknownTokenErrors(t *testing.T) {
 	t.Parallel()
 
-	loader := func(ctx context.Context, pctx *plugin.Context, wd, source string) (plugin.Provider, error) {
-		spec := schema.PackageSpec{
-			Name: "aws",
-			Meta: &schema.MetadataSpec{ModuleFormat: "(.*)(?:/[^/]*)"},
-			Functions: map[string]schema.FunctionSpec{
+	formats := []struct {
+		name      string
+		meta      *schema.MetadataSpec
+		functions map[string]schema.FunctionSpec
+		resources map[string]schema.ResourceSpec
+		rawTokens []string
+	}{
+		{
+			name: "slash module format",
+			meta: &schema.MetadataSpec{ModuleFormat: "(.*)(?:/[^/]*)"},
+			functions: map[string]schema.FunctionSpec{
 				"aws:s3/getObjects:getObjects": {},
 			},
-			Resources: map[string]schema.ResourceSpec{
+			resources: map[string]schema.ResourceSpec{
 				"aws:s3/bucket:Bucket":             {},
 				"aws:s3/bucketpolicy:BucketPolicy": {},
 			},
-		}
-		return &testProvider{spec: spec}, nil
+			rawTokens: []string{
+				"aws:s3/getObjects:getObjects", "aws:s3/bucket:Bucket", "aws:s3/bucketpolicy:BucketPolicy",
+			},
+		},
+		{
+			name: "underscore module format",
+			meta: &schema.MetadataSpec{ModuleFormat: "(.*)(?:_[^_]*)"},
+			functions: map[string]schema.FunctionSpec{
+				"aws:s3_getObjects:getObjects": {},
+			},
+			resources: map[string]schema.ResourceSpec{
+				"aws:s3_bucket:Bucket":             {},
+				"aws:s3_bucketpolicy:BucketPolicy": {},
+			},
+			rawTokens: []string{
+				"aws:s3_getObjects:getObjects", "aws:s3_bucket:Bucket", "aws:s3_bucketpolicy:BucketPolicy",
+			},
+		},
+		{
+			name: "no module format",
+			meta: nil,
+			functions: map[string]schema.FunctionSpec{
+				"aws:s3:getObjects": {},
+			},
+			resources: map[string]schema.ResourceSpec{
+				"aws:s3:Bucket":       {},
+				"aws:s3:BucketPolicy": {},
+			},
+		},
 	}
 
 	table := []struct {
@@ -618,16 +651,17 @@ func TestDoCmdUnknownTokenErrors(t *testing.T) {
 		wantNoContains []string
 	}{
 		{
-			name:           "typo with downstream flag suggests function",
-			args:           []string{"aws:s3:fgetObjects", "--input-file", "inputs.pcl"},
-			wantContains:   []string{`unknown function, resource, or module "aws:s3:fgetObjects"`, "Did you mean this?", "aws:s3:getObjects"},
+			name: "typo with downstream flag suggests function",
+			args: []string{"aws:s3:fgetObjects", "--input-file", "inputs.pcl"},
+			wantContains: []string{
+				`unknown function, resource, or module "aws:s3:fgetObjects"`, "Did you mean this?", "aws:s3:getObjects",
+			},
 			wantNoContains: []string{"unknown flag"},
 		},
 		{
-			name:           "wrong case suggests canonical token",
-			args:           []string{"aws:s3:bucket"},
-			wantContains:   []string{`unknown function, resource, or module "aws:s3:bucket"`, "aws:s3:Bucket"},
-			wantNoContains: []string{"aws:s3/bucket:Bucket"},
+			name:         "wrong case suggests canonical token",
+			args:         []string{"aws:s3:bucket"},
+			wantContains: []string{`unknown function, resource, or module "aws:s3:bucket"`, "aws:s3:Bucket"},
 		},
 		{
 			name:         "small typo against nested-module schema",
@@ -653,26 +687,66 @@ func TestDoCmdUnknownTokenErrors(t *testing.T) {
 		},
 	}
 
-	for _, tc := range table {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, f := range formats {
+		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
 
-			mlm := &cmdBackend.MockLoginManager{}
-			mws := &pkgWorkspace.MockContext{}
-
-			var stdout bytes.Buffer
-			cmd := NewDoCmd(mlm, mws, loader, testHost, panicLoadConverterPlugin)
-			cmd.SetOut(&stdout)
-			cmd.SetErr(&stdout)
-			cmd.SetArgs(tc.args)
-			err := cmd.Execute()
-			require.Error(t, err)
-			msg := err.Error()
-			for _, want := range tc.wantContains {
-				assert.Contains(t, msg, want)
+			loader := func(ctx context.Context, pctx *plugin.Context, wd, source string) (plugin.Provider, error) {
+				return &testProvider{spec: schema.PackageSpec{
+					Name:      "aws",
+					Meta:      f.meta,
+					Functions: f.functions,
+					Resources: f.resources,
+				}}, nil
 			}
-			for _, notWant := range tc.wantNoContains {
-				assert.NotContains(t, msg, notWant)
+
+			t.Run("known module resolves to help", func(t *testing.T) {
+				t.Parallel()
+
+				mlm := &cmdBackend.MockLoginManager{}
+				mws := &pkgWorkspace.MockContext{}
+
+				var stdout bytes.Buffer
+				cmd := NewDoCmd(mlm, mws, loader, testHost, panicLoadConverterPlugin)
+				cmd.SetOut(&stdout)
+				cmd.SetErr(&stdout)
+				cmd.SetArgs([]string{"aws:s3"})
+				require.NoError(t, cmd.Execute())
+
+				out := stdout.String()
+				assert.Contains(t, out, "Functions and resources for the s3 module")
+				assert.Contains(t, out, "aws:s3:getObjects")
+				assert.Contains(t, out, "aws:s3:Bucket")
+				assert.NotContains(t, out, "unknown function, resource, or module")
+			})
+
+			for _, tc := range table {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+
+					mlm := &cmdBackend.MockLoginManager{}
+					mws := &pkgWorkspace.MockContext{}
+
+					var stdout bytes.Buffer
+					cmd := NewDoCmd(mlm, mws, loader, testHost, panicLoadConverterPlugin)
+					cmd.SetOut(&stdout)
+					cmd.SetErr(&stdout)
+					cmd.SetArgs(tc.args)
+					err := cmd.Execute()
+					require.Error(t, err)
+					msg := err.Error()
+					for _, want := range tc.wantContains {
+						assert.Contains(t, msg, want)
+					}
+					for _, notWant := range tc.wantNoContains {
+						assert.NotContains(t, msg, notWant)
+					}
+					// Suggestions are always canonicalized; the raw (non-canonical) token forms must
+					// never appear, regardless of module format.
+					for _, raw := range f.rawTokens {
+						assert.NotContains(t, msg, raw)
+					}
+				})
 			}
 		})
 	}

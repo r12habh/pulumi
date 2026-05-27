@@ -455,27 +455,31 @@ func (pc *packageCommand) newCommand() (*cobra.Command, error) {
 
 // isKnownModule checks whether `typed` (e.g. "aws:s3" or "pkg:mod1/mod2") matches a module in the schema.
 func (pc *packageCommand) isKnownModule(typed string) bool {
-	pkgName, mod, modName, diags := pcl.DecomposeToken(typed, hcl.Range{})
-	if diags.HasErrors() ||
-		// If `mod` is not index, the user typed something like `a:b:c`, which we know is not a module
-		mod != "index" ||
-		pkgName != pc.spec.Name {
-		return false
-	}
-	matchesMod := func(mod string) bool {
-		return mod == modName || strings.HasPrefix(mod, modName+"/")
+	// inModule reports whether the token lives in module `typed` or a descendant of it. Modules nest
+	// on "/", so a parent like "pkg:mod1" matches a token in "pkg:mod1/mod2".
+	inModule := func(token string) bool {
+		mod := pc.moduleToken(token)
+		return mod == typed || strings.HasPrefix(mod, typed+"/")
 	}
 	for _, fn := range pc.spec.Functions {
-		if matchesMod(pc.spec.TokenToModule(fn.Token)) {
+		if !fn.IsMethod && inModule(fn.Token) {
 			return true
 		}
 	}
 	for _, res := range pc.spec.Resources {
-		if matchesMod(pc.spec.TokenToModule(res.Token)) {
+		if inModule(res.Token) {
 			return true
 		}
 	}
 	return false
+}
+
+func (pc *packageCommand) moduleToken(token string) string {
+	mod := pc.spec.TokenToModule(token)
+	if mod == "" {
+		return ""
+	}
+	return string(tokens.Token(token).Package()) + ":" + mod
 }
 
 func (pc *packageCommand) unknownTokenError(typed string) error {
@@ -616,21 +620,17 @@ func (pc *packageCommand) newPackageCommand() *cobra.Command {
 			continue
 		}
 
-		mod := pc.spec.TokenToModule(fn.Token)
-		if mod == "" {
+		if mod := pc.moduleToken(fn.Token); mod == "" {
 			functions[fn.Token] = fn
 		} else {
-			tok := string(tokens.Token(fn.Token).Package()) + ":" + mod
-			modules[tok] = struct{}{}
+			modules[mod] = struct{}{}
 		}
 	}
 	for _, res := range pc.spec.Resources {
-		mod := pc.spec.TokenToModule(res.Token)
-		if mod == "" {
+		if mod := pc.moduleToken(res.Token); mod == "" {
 			resources[res.Token] = res
 		} else {
-			tok := string(tokens.Token(res.Token).Package()) + ":" + mod
-			modules[tok] = struct{}{}
+			modules[mod] = struct{}{}
 		}
 	}
 
@@ -705,21 +705,19 @@ func (pc *packageCommand) newModuleCommand() *cobra.Command {
 			continue
 		}
 
-		mod := pc.spec.TokenToModule(fn.Token)
-		if mod == name {
+		mod := pc.moduleToken(fn.Token)
+		if mod == pc.args[0] {
 			functions[pc.spec.CanonicalizeToken(fn.Token)] = fn
-		} else if strings.HasPrefix(mod, name+"/") {
-			tok := string(tokens.Token(fn.Token).Package()) + ":" + mod
-			modules[tok] = struct{}{}
+		} else if strings.HasPrefix(mod, pc.args[0]+"/") {
+			modules[mod] = struct{}{}
 		}
 	}
 	for _, res := range pc.spec.Resources {
-		mod := pc.spec.TokenToModule(res.Token)
-		if mod == name {
+		mod := pc.moduleToken(res.Token)
+		if mod == pc.args[0] {
 			resources[res.Token] = res
-		} else if strings.HasPrefix(mod, name+"/") {
-			tok := string(tokens.Token(res.Token).Package()) + ":" + mod
-			modules[tok] = struct{}{}
+		} else if strings.HasPrefix(mod, pc.args[0]+"/") {
+			modules[mod] = struct{}{}
 		}
 	}
 
