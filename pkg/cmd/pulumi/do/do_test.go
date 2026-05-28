@@ -770,8 +770,8 @@ func TestDoCmdUnknownTokenErrors(t *testing.T) {
 				},
 				MockProvider: plugin.MockProvider{
 					ParameterizeF: func(_ context.Context, req plugin.ParameterizeRequest) (plugin.ParameterizeResponse, error) {
-						args, _ := req.Parameters.(*plugin.ParameterizeArgs)
-						if assert.NotNil(t, args) {
+						args, ok := req.Parameters.(*plugin.ParameterizeArgs)
+						if assert.True(t, ok) {
 							assert.Equal(t, []string{"hashicorp/aws"}, args.Args)
 						}
 						return plugin.ParameterizeResponse{Name: "aws", Version: semver.MustParse("6.0.0")}, nil
@@ -846,8 +846,8 @@ func TestDoCmdParameterizedModuleResolves(t *testing.T) {
 			spec: spec,
 			MockProvider: plugin.MockProvider{
 				ParameterizeF: func(_ context.Context, req plugin.ParameterizeRequest) (plugin.ParameterizeResponse, error) {
-					args, _ := req.Parameters.(*plugin.ParameterizeArgs)
-					if assert.NotNil(t, args) {
+					args, ok := req.Parameters.(*plugin.ParameterizeArgs)
+					if assert.True(t, ok) {
 						assert.Equal(t, []string{"hashicorp/aws"}, args.Args)
 					}
 					return plugin.ParameterizeResponse{Name: "aws", Version: semver.MustParse("6.0.0")}, nil
