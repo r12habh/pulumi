@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/blang/semver"
 	"github.com/spf13/cobra"
 
 	cmdBackend "github.com/pulumi/pulumi/pkg/v3/cmd/pulumi/backend"
@@ -750,4 +751,120 @@ func TestDoCmdUnknownTokenErrors(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("parameterized package", func(t *testing.T) {
+		t.Parallel()
+
+		loader := func(ctx context.Context, pctx *plugin.Context, wd, source string) (plugin.Provider, error) {
+			assert.Equal(t, "terraform-provider", source)
+			return &testProvider{
+				spec: schema.PackageSpec{
+					Name: "aws",
+					Meta: &schema.MetadataSpec{ModuleFormat: "(.*)(?:/[^/]*)"},
+					Functions: map[string]schema.FunctionSpec{
+						"aws:s3/getAccessPoint:getAccessPoint": {},
+					},
+					Resources: map[string]schema.ResourceSpec{
+						"aws:s3/bucket:Bucket": {},
+					},
+				},
+				MockProvider: plugin.MockProvider{
+					ParameterizeF: func(_ context.Context, req plugin.ParameterizeRequest) (plugin.ParameterizeResponse, error) {
+						args, _ := req.Parameters.(*plugin.ParameterizeArgs)
+						if assert.NotNil(t, args) {
+							assert.Equal(t, []string{"hashicorp/aws"}, args.Args)
+						}
+						return plugin.ParameterizeResponse{Name: "aws", Version: semver.MustParse("6.0.0")}, nil
+					},
+				},
+			}, nil
+		}
+
+		cases := []struct {
+			name           string
+			args           []string
+			wantContains   []string
+			wantNoContains []string
+		}{
+			{
+				name: "member typo suggests canonical subpackage token",
+				args: []string{"terraform-provider hashicorp/aws:s3:Buckt"},
+				wantContains: []string{
+					`unknown function, resource, or module "terraform-provider hashicorp/aws:s3:Buckt"`,
+					"Did you mean this?", "aws:s3:Bucket",
+				},
+			},
+			{
+				name:           "two-segment typo suggests canonical subpackage module",
+				args:           []string{"terraform-provider hashicorp/aws:s4"},
+				wantContains:   []string{`unknown function, resource, or module "terraform-provider hashicorp/aws:s4"`, "aws:s3"},
+				wantNoContains: []string{"aws:s3:Bucket", "terraform-provider hashicorp/aws:s3"},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				mlm := &cmdBackend.MockLoginManager{}
+				mws := &pkgWorkspace.MockContext{}
+
+				var stdout bytes.Buffer
+				cmd := NewDoCmd(mlm, mws, loader, testHost, panicLoadConverterPlugin)
+				cmd.SetOut(&stdout)
+				cmd.SetErr(&stdout)
+				cmd.SetArgs(tc.args)
+				err := cmd.Execute()
+				require.Error(t, err)
+				msg := err.Error()
+				for _, want := range tc.wantContains {
+					assert.Contains(t, msg, want)
+				}
+				for _, notWant := range tc.wantNoContains {
+					assert.NotContains(t, msg, notWant)
+				}
+			})
+		}
+	})
+}
+
+func TestDoCmdParameterizedModuleResolves(t *testing.T) {
+	t.Parallel()
+
+	mlm := &cmdBackend.MockLoginManager{}
+	mws := &pkgWorkspace.MockContext{}
+	loader := func(ctx context.Context, pctx *plugin.Context, wd, source string) (plugin.Provider, error) {
+		assert.Equal(t, "terraform-provider", source)
+		spec := schema.PackageSpec{
+			Name: "aws",
+			Meta: &schema.MetadataSpec{ModuleFormat: "(.*)(?:/[^/]*)"},
+			Resources: map[string]schema.ResourceSpec{
+				"aws:s3/bucket:Bucket": {},
+			},
+		}
+		return &testProvider{
+			spec: spec,
+			MockProvider: plugin.MockProvider{
+				ParameterizeF: func(_ context.Context, req plugin.ParameterizeRequest) (plugin.ParameterizeResponse, error) {
+					args, _ := req.Parameters.(*plugin.ParameterizeArgs)
+					if assert.NotNil(t, args) {
+						assert.Equal(t, []string{"hashicorp/aws"}, args.Args)
+					}
+					return plugin.ParameterizeResponse{Name: "aws", Version: semver.MustParse("6.0.0")}, nil
+				},
+			},
+		}, nil
+	}
+
+	var stdout bytes.Buffer
+	cmd := NewDoCmd(mlm, mws, loader, testHost, panicLoadConverterPlugin)
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stdout)
+	cmd.SetArgs([]string{"terraform-provider hashicorp/aws:s3"})
+	require.NoError(t, cmd.Execute())
+
+	out := stdout.String()
+	assert.Contains(t, out, "Functions and resources for the s3 module")
+	assert.Contains(t, out, "aws:s3:Bucket")
+	assert.NotContains(t, out, "unknown function, resource, or module")
 }

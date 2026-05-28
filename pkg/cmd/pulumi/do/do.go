@@ -457,9 +457,13 @@ func (pc *packageCommand) newCommand() (*cobra.Command, error) {
 func (pc *packageCommand) isKnownModule(typed string) bool {
 	// inModule reports whether the token lives in module `typed` or a descendant of it. Modules nest
 	// on "/", so a parent like "pkg:mod1" matches a token in "pkg:mod1/mod2".
+	_, name, _ := strings.Cut(typed, ":")
+	if name == "" {
+		return false
+	}
 	inModule := func(token string) bool {
-		mod := pc.moduleToken(token)
-		return mod == typed || strings.HasPrefix(mod, typed+"/")
+		mod := pc.spec.TokenToModule(token)
+		return mod == name || strings.HasPrefix(mod, name+"/")
 	}
 	for _, fn := range pc.spec.Functions {
 		if !fn.IsMethod && inModule(fn.Token) {
@@ -497,10 +501,10 @@ func (pc *packageCommand) unknownTokenError(typed string) error {
 	return cmdCmd.ConfigurationError{Message: b.String()}
 }
 
-// suggestTokens returns tokens whose components (package:module:name) are individually close to the typed value's
+// suggestTokens returns tokens whose module and name are individually close to the typed value's
 // components. The displayed form comes from spec.CanonicalizeToken.
 func (pc *packageCommand) suggestTokens(typed string) []string {
-	typedPkg, typedMod, typedName, diags := pcl.DecomposeToken(typed, hcl.Range{})
+	_, typedMod, typedName, diags := pcl.DecomposeToken(typed, hcl.Range{})
 	if diags.HasErrors() {
 		return nil
 	}
@@ -521,11 +525,8 @@ func (pc *packageCommand) suggestTokens(typed string) []string {
 	seen := map[string]struct{}{}
 	var suggestions []string
 	consider := func(token string) {
-		pkgName, _, name, diags := pcl.DecomposeToken(token, hcl.Range{})
+		_, _, name, diags := pcl.DecomposeToken(token, hcl.Range{})
 		if diags.HasErrors() {
-			return
-		}
-		if !strings.EqualFold(typedPkg, pkgName) {
 			return
 		}
 		if !closeEnough(typedName, name) {
@@ -569,7 +570,7 @@ func (pc *packageCommand) suggestTokens(typed string) []string {
 			if mod == "" || !closeEnough(typedName, mod) {
 				return
 			}
-			display := typedPkg + ":" + mod
+			display := pc.moduleToken(token)
 			if _, ok := seen[display]; ok {
 				return
 			}
@@ -705,19 +706,19 @@ func (pc *packageCommand) newModuleCommand() *cobra.Command {
 			continue
 		}
 
-		mod := pc.moduleToken(fn.Token)
-		if mod == pc.args[0] {
+		mod := pc.spec.TokenToModule(fn.Token)
+		if mod == name {
 			functions[pc.spec.CanonicalizeToken(fn.Token)] = fn
-		} else if strings.HasPrefix(mod, pc.args[0]+"/") {
-			modules[mod] = struct{}{}
+		} else if strings.HasPrefix(mod, name+"/") {
+			modules[pc.moduleToken(fn.Token)] = struct{}{}
 		}
 	}
 	for _, res := range pc.spec.Resources {
-		mod := pc.moduleToken(res.Token)
-		if mod == pc.args[0] {
+		mod := pc.spec.TokenToModule(res.Token)
+		if mod == name {
 			resources[res.Token] = res
-		} else if strings.HasPrefix(mod, pc.args[0]+"/") {
-			modules[mod] = struct{}{}
+		} else if strings.HasPrefix(mod, name+"/") {
+			modules[pc.moduleToken(res.Token)] = struct{}{}
 		}
 	}
 
