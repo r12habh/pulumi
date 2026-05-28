@@ -1,4 +1,0 @@
-changes:
-- type: fix
-  scope: cli/do
-  description: Suggest similar tokens when an unknown token is passed to `pulumi do`
